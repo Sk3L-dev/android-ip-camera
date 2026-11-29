@@ -328,7 +328,9 @@ class MainActivity : AppCompatActivity() {
         val rtspEnabled = prefs.getBoolean(RtspServer.PREF_ENABLED, false)
         val onvifPort = prefs.getString("onvif_port", null)?.toIntOrNull() ?: 8000
         val rtspUrls = if (rtspEnabled) {
-            "\n$rtspProtocol://$ipAddress:$rtspPort${RtspServer.PATH} (& ${RtspServer.SUB_PATH})" +
+            "\n$rtspProtocol://$ipAddress:$rtspPort/camera" +
+                "\n$rtspProtocol://$ipAddress:$rtspPort/screen (start screen stream in app)" +
+                "\nLegacy: ${RtspServer.PATH} and ${RtspServer.SUB_PATH}" +
                 "\nONVIF $protocol://$ipAddress:$onvifPort"
         } else {
             ""
@@ -484,6 +486,19 @@ class MainActivity : AppCompatActivity() {
         openTunnelPollJob = null
         if (isBound) {
             streamingService?.setPreviewSurface(null)
+        }
+    }
+
+    @Deprecated("Use Activity Result APIs when modernising this activity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == screenCaptureRequestCode) {
+            if (resultCode == RESULT_OK && data != null) {
+                val started = streamingService?.startScreenCapture(resultCode, data) == true
+                screenCaptureButton.text = if (started) "Stop screen stream" else "Start screen stream"
+            } else {
+                Toast.makeText(this, "Screen capture permission was not granted", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
