@@ -22,6 +22,7 @@ import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -63,7 +64,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sponsorButton: ImageButton
     private var isFullscreen = false
     private lateinit var screenCaptureButton: Button
-    private val screenCaptureRequestCode = 7401
+    private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == RESULT_OK && data != null) {
+            val started = streamingService?.startScreenCapture(result.resultCode, data) == true
+            screenCaptureButton.text = if (started) "Stop screen stream" else "Start screen stream"
+        } else {
+            Toast.makeText(this, "Screen capture permission was not granted", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(className: ComponentName, service: IBinder) {
@@ -229,8 +238,7 @@ class MainActivity : AppCompatActivity() {
                 screenCaptureButton.text = "Start screen stream"
             } else {
                 val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                @Suppress("DEPRECATION")
-                startActivityForResult(manager.createScreenCaptureIntent(), screenCaptureRequestCode)
+                screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
             }
         }
     }
@@ -490,19 +498,6 @@ class MainActivity : AppCompatActivity() {
         openTunnelPollJob = null
         if (isBound) {
             streamingService?.setPreviewSurface(null)
-        }
-    }
-
-    @Deprecated("Use Activity Result APIs when modernising this activity")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == screenCaptureRequestCode) {
-            if (resultCode == RESULT_OK && data != null) {
-                val started = streamingService?.startScreenCapture(resultCode, data) == true
-                screenCaptureButton.text = if (started) "Stop screen stream" else "Start screen stream"
-            } else {
-                Toast.makeText(this, "Screen capture permission was not granted", Toast.LENGTH_SHORT).show()
-            }
         }
     }
 
