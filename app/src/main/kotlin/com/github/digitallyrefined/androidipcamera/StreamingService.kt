@@ -690,6 +690,19 @@ class StreamingService : LifecycleService() {
                 toastOnMain("Android could not start the screen-capture foreground service: ${e.message}")
                 return false
             }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                startForeground(
+                    NOTIFICATION_ID,
+                    buildForegroundNotification(cameraActive = true),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                )
+                markForegroundStarted(whileInUseAllowed = true)
+            } catch (e: Exception) {
+                Log.e(TAG, "Cannot enable MediaProjection foreground service type", e)
+                toastOnMain("Android could not start the screen-capture foreground service: ${e.message}")
+                return false
+            }
         }
         return try {
             screenCaptureStreamer = ScreenCaptureStreamer(
