@@ -573,8 +573,9 @@ class StreamingService : LifecycleService() {
      * It keeps automatic night mode working while the app is in the background.
      */
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun foregroundServiceTypes(): Int {
-        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+    private fun foregroundServiceTypes(includeMediaProjection: Boolean = false): Int {
+        var types = 0
+        if (includeMediaProjection) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
         }
@@ -679,7 +680,7 @@ class StreamingService : LifecycleService() {
         if (screenCaptureStreamer != null) return true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                val types = foregroundServiceTypes()
+                val types = foregroundServiceTypes(includeMediaProjection = true)
                 startForeground(NOTIFICATION_ID, buildForegroundNotification(cameraActive = true), types)
                 markForegroundStarted(whileInUseAllowed = true)
             } catch (e: Exception) {
