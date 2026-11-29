@@ -676,6 +676,10 @@ class StreamingService : LifecycleService() {
             return false
         }
         if (screenCaptureStreamer != null) return true
+        if (!PreferenceManager.getDefaultSharedPreferences(this).getBoolean(RtspServer.PREF_ENABLED, false)) {
+            toastOnMain("Enable RTSP streaming in Settings before starting the screen stream")
+            return false
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
                 val types = foregroundServiceTypes(includeMediaProjection = true)
