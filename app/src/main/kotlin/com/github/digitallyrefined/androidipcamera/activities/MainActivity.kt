@@ -79,6 +79,9 @@ class MainActivity : AppCompatActivity() {
             val binder = service as StreamingService.LocalBinder
             streamingService = binder.getService()
             isBound = true
+            if (::screenCaptureButton.isInitialized) {
+                screenCaptureButton.text = if (streamingService?.isScreenCaptureRunning() == true) "Stop screen stream" else "Start screen stream"
+            }
 
             // Connect UI listeners
             streamingService?.onClientConnected = {
