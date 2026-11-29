@@ -50,30 +50,50 @@ internal class ScreenCaptureStreamer(
         val fps = 15
         val bitrate = (width * height * fps / 18).coerceIn(700_000, 5_000_000)
 
-        encoder = H264HardwareEncoder(
-            width = width,
-            height = height,
-            frameRate = fps,
-            bitRate = bitrate,
-            useSurface = true,
-            keyFrameIntervalSec = 1
-        ) { bytes, key, pts -> onFrame(bytes, key, pts) }
+        encoder = try {
+            H264HardwareEncoder(
+                width = width,
+                height = height,
+                frameRate = fps,
+                bitRate = bitrate,
+                useSurface = true,
+                keyFrameIntervalSec = 1
+            ) { bytes, key, pts -> onFrame(bytes, key, pts) }
+        } catch (e: Exception) {
+            projection.stop()
+            throw e
+        }
 
-        inputSurface = encoder.inputSurface
-            ?: throw IllegalStateException("H.264 encoder did not provide an input surface")
+        inputSurface = encoder.inputSurface ?: run {
+            encoder.stop()
+            encoder.release()
+            projection.stop()
+            throw IllegalStateException("H.264 encoder did not provide an input surface")
+        }
         encoder.hasSurfaceBeenProvided = true
 
         projection.registerCallback(callback, android.os.Handler(context.mainLooper))
-        display = projection.createVirtualDisplay(
-            "AndroidIPCamera-Screen",
-            width,
-            height,
-            metrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            inputSurface,
-            null,
-            null
-        ) ?: run {
+        val createdDisplay = try {
+            projection.createVirtualDisplay(
+                "AndroidIPCamera-Screen",
+                width,
+                height,
+                metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                inputSurface,
+                null,
+                null
+            )
+        } catch (e: Exception) {
+            inputSurface.release()
+            encoder.stop()
+            encoder.release()
+            projection.unregisterCallback(callback)
+            projection.stop()
+            throw e
+        }
+        display = createdDisplay ?: run {
+            inputSurface.release()
             encoder.stop()
             encoder.release()
             projection.unregisterCallback(callback)
