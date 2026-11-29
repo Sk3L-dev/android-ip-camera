@@ -75,6 +75,16 @@
             android:contentDescription="@string/exit_app" />
     </LinearLayout>
 
+    <Button
+        android:id="@+id/screenCaptureButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_margin="16dp"
+        android:text="Start screen stream"
+        android:textAllCaps="false"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
     <LinearLayout
         android:id="@+id/urlBar"
         android:layout_width="wrap_content"
