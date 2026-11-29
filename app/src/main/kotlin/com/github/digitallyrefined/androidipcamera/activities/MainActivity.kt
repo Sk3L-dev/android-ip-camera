@@ -248,6 +248,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         activityResumed = true
+        if (::screenCaptureButton.isInitialized) {
+            screenCaptureButton.text = if (streamingService?.isScreenCaptureRunning() == true) "Stop screen stream" else "Start screen stream"
+            screenCaptureButton.visibility = if (userHiddenPreview) View.GONE else View.VISIBLE
+        }
         if (isBound && !userHiddenPreview) {
             val hasClients = streamingService?.hasActiveClients() == true
             if (hasClients) {
@@ -502,19 +506,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    @Deprecated("Use Activity Result APIs when modernising this activity")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == screenCaptureRequestCode) {
-            if (resultCode == RESULT_OK && data != null) {
-                val started = streamingService?.startScreenCapture(resultCode, data) == true
-                screenCaptureButton.text = if (started) "Stop screen stream" else "Start screen stream"
-            } else {
-                Toast.makeText(this, "Screen capture permission was not granted", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
     override fun onDestroy() {
         super.onDestroy()
         openTunnelPollJob?.cancel()
@@ -617,6 +608,7 @@ class MainActivity : AppCompatActivity() {
             settingsButton.visibility = View.GONE
             noClientMessage.visibility = View.GONE
             hidePreviewButton.visibility = View.GONE
+            screenCaptureButton.visibility = View.GONE
             helpButton.visibility = View.GONE
             exitButton.visibility = View.GONE
             rootView.setBackgroundColor(android.graphics.Color.BLACK)
@@ -639,6 +631,7 @@ class MainActivity : AppCompatActivity() {
             urlBar.visibility = View.VISIBLE
             settingsButton.visibility = View.VISIBLE
             hidePreviewButton.visibility = View.VISIBLE
+            screenCaptureButton.visibility = View.VISIBLE
             helpButton.visibility = View.VISIBLE
             exitButton.visibility = View.VISIBLE
             updateOpenTunnelText()
