@@ -458,7 +458,7 @@ class StreamingService : LifecycleService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
             try { unregisterReceiver(notificationChannelReceiver) } catch (_: Exception) {}
         safeStopRecording()
-        stopScreenCapture()
+        stopScreenCapture(updateForeground = false)
         // The service is going away, so the torch has nothing left to keep the camera open for;
         // clearing this first stops the guard in stopCamera() from leaking the session.
         cameraHeldForTorch = false
@@ -715,11 +715,11 @@ class StreamingService : LifecycleService() {
         }
     }
 
-    fun stopScreenCapture() {
+    fun stopScreenCapture(updateForeground: Boolean = true) {
         val current = screenCaptureStreamer ?: return
         screenCaptureStreamer = null
         current.stop()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && whileInUseForegroundAllowed) {
+        if (updateForeground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && whileInUseForegroundAllowed) {
             try {
                 startForeground(NOTIFICATION_ID, buildForegroundNotification(cameraActive = true), foregroundServiceTypes())
             } catch (e: Exception) {
@@ -951,7 +951,11 @@ class StreamingService : LifecycleService() {
                 AndroidRtspHost(
                     this,
                     onLog = { Log.i(TAG, "RTSP: $it"); onLog?.invoke(it) },
-                    clientConnected = { stream -> if (stream != RtspStream.SCREEN) handleClientConnected() },
+                    clientConnected = { stream ->
+                        if (stream == RtspStream.SCREEN) {
+                            if (screenCaptureStreamer == null) onLog?.invoke("RTSP /screen requested; tap Start screen stream in the app to grant capture permission")
+                        } else handleClientConnected()
+                    },
                     clientDisconnected = { stream -> if (stream != RtspStream.SCREEN) handleClientDisconnected() },
                     keyFrameRequest = { stream ->
                         val sub = subEncoder
