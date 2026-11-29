@@ -12,11 +12,13 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.media.projection.MediaProjectionManager
 import android.os.IBinder
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageButton
+import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -60,6 +62,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var backGestureCallback: OnBackPressedCallback
     private lateinit var sponsorButton: ImageButton
     private var isFullscreen = false
+    private lateinit var screenCaptureButton: Button
+    private val screenCaptureRequestCode = 7401
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(className: ComponentName, service: IBinder) {
@@ -213,6 +217,21 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<ImageButton>(R.id.exitButton).setOnClickListener {
             exitApp()
+        }
+
+        screenCaptureButton = findViewById(R.id.screenCaptureButton)
+        screenCaptureButton.setOnClickListener {
+            val service = streamingService
+            if (service == null) {
+                Toast.makeText(this, "Streaming service is not ready yet", Toast.LENGTH_SHORT).show()
+            } else if (service.isScreenCaptureRunning()) {
+                service.stopScreenCapture()
+                screenCaptureButton.text = "Start screen stream"
+            } else {
+                val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                @Suppress("DEPRECATION")
+                startActivityForResult(manager.createScreenCaptureIntent(), screenCaptureRequestCode)
+            }
         }
     }
 
@@ -465,6 +484,19 @@ class MainActivity : AppCompatActivity() {
         openTunnelPollJob = null
         if (isBound) {
             streamingService?.setPreviewSurface(null)
+        }
+    }
+
+    @Deprecated("Use Activity Result APIs when modernising this activity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == screenCaptureRequestCode) {
+            if (resultCode == RESULT_OK && data != null) {
+                val started = streamingService?.startScreenCapture(resultCode, data) == true
+                screenCaptureButton.text = if (started) "Stop screen stream" else "Start screen stream"
+            } else {
+                Toast.makeText(this, "Screen capture permission was not granted", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
