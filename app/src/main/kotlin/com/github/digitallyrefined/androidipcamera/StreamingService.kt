@@ -167,7 +167,7 @@ class StreamingService : LifecycleService() {
      */
     private var streamingWakeLock: PowerManager.WakeLock? = null
 
-    @Volatile private var frontFacing = false             // false = back camera (read across threads)
+    @Volatile private var frontFacing = true             // false = back camera (read across threads)
     @Volatile private var selectedCameraId: String? = null
 
     /**
@@ -405,7 +405,7 @@ class StreamingService : LifecycleService() {
                 selectedCameraId = savedCameraId.takeIf { cameraIdMatchesFacing(it, frontFacing) == true }
             }
         } else {
-            frontFacing = false
+            frontFacing = true
             selectedCameraId = null
         }
         nightModeSelected = NightMode.isEnabled(this)
@@ -574,8 +574,13 @@ class StreamingService : LifecycleService() {
      */
     @RequiresApi(Build.VERSION_CODES.R)
     private fun foregroundServiceTypes(): Int {
-        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        }
         if (AutoNightMode.hasLocationPermission(this)) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
         }
@@ -674,7 +679,7 @@ class StreamingService : LifecycleService() {
         if (screenCaptureStreamer != null) return true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                val types = foregroundServiceTypes() or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                val types = foregroundServiceTypes()
                 startForeground(NOTIFICATION_ID, buildForegroundNotification(cameraActive = true), types)
                 markForegroundStarted(whileInUseAllowed = true)
             } catch (e: Exception) {
@@ -708,6 +713,13 @@ class StreamingService : LifecycleService() {
         val current = screenCaptureStreamer ?: return
         screenCaptureStreamer = null
         current.stop()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && whileInUseForegroundAllowed) {
+            try {
+                startForeground(NOTIFICATION_ID, buildForegroundNotification(cameraActive = true), foregroundServiceTypes())
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not drop the mediaProjection foreground-service type", e)
+            }
+        }
     }
 
     fun isScreenCaptureRunning(): Boolean = screenCaptureStreamer != null
