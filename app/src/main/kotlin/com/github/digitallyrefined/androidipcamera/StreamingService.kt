@@ -697,6 +697,13 @@ class StreamingService : LifecycleService() {
                 onFrame = { bytes, key, pts -> rtspServer?.onVideoFrame(bytes, key, pts, RtspStream.SCREEN) },
                 onStopped = {
                     screenCaptureStreamer = null
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && whileInUseForegroundAllowed) {
+                        try {
+                            startForeground(NOTIFICATION_ID, buildForegroundNotification(cameraActive = true), foregroundServiceTypes())
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Could not drop mediaProjection foreground-service type after system stop", e)
+                        }
+                    }
                     launchMain { onLog?.invoke("Screen capture stopped by Android") }
                 }
             )
