@@ -12,8 +12,8 @@ import java.net.InetAddress
 internal class AndroidRtspHost(
     private val context: Context,
     private val onLog: (String) -> Unit,
-    private val clientConnected: () -> Unit,
-    private val clientDisconnected: () -> Unit,
+    private val clientConnected: (RtspStream) -> Unit,
+    private val clientDisconnected: (RtspStream) -> Unit,
     private val keyFrameRequest: (RtspStream) -> Unit,
     private val streamingEnabled: () -> Boolean
 ) : RtspServer.Host {
@@ -42,9 +42,9 @@ internal class AndroidRtspHost(
     override fun createAudioSource(onAccessUnit: (ByteArray, Long) -> Unit): RtspAudioSource? =
         if (hasMicrophonePermission()) AacAudioSource(context, onLog, onAccessUnit) else null
 
-    override fun onClientConnected() = clientConnected()
+    override fun onClientConnected(stream: RtspStream) = clientConnected(stream)
 
-    override fun onClientDisconnected() = clientDisconnected()
+    override fun onClientDisconnected(stream: RtspStream) = clientDisconnected(stream)
 
     override fun requestKeyFrame(stream: RtspStream) = keyFrameRequest(stream)
 
