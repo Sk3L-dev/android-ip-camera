@@ -196,7 +196,7 @@ internal class RtspServer(
     }
 
     /** True while an RTSP client (of either stream) needs the camera and H.264 encoder running. */
-    fun hasVideoClients(): Boolean = connections.any { it.demandsVideo }
+    fun hasVideoClients(): Boolean = connections.any { it.demandsVideo && it.stream != RtspStream.SCREEN }
 
     /** True while a client needs the [RtspStream.SUB] stream. */
     fun hasSubVideoClients(): Boolean = connections.any { it.demandsVideo && it.stream == RtspStream.SUB }
