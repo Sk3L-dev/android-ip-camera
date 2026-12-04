@@ -30,7 +30,7 @@ internal interface RtspAudioSource {
 
 /** The video streams on offer: [MAIN] at the selected resolution, [SUB] a smaller one for slow links. */
 internal enum class RtspStream {
-    MAIN, SUB;
+    MAIN, SUB, SCREEN;
 
     companion object {
         private val TRACK_SUFFIX = Regex("/trackID=\\d+$")
@@ -38,7 +38,11 @@ internal enum class RtspStream {
         /** Stream a request URL addresses: a path ending in `/sub` (before any track suffix) is [SUB]. */
         fun of(uri: String): RtspStream {
             val path = TRACK_SUFFIX.replace(uri.substringBefore('?').trimEnd('/'), "").trimEnd('/')
-            return if (path.endsWith("/sub")) SUB else MAIN
+            return when {
+                path == "/screen" || path.endsWith("/screen") -> SCREEN
+                path.endsWith("/sub") -> SUB
+                else -> MAIN // /camera and the legacy /live route
+            }
         }
     }
 }
@@ -70,9 +74,9 @@ internal class RtspServer(
         /** Audio track to offer, or null when audio is off or the microphone permission is missing. */
         fun audioFormat(): AacFormat?
         fun createAudioSource(onAccessUnit: (ByteArray, Long) -> Unit): RtspAudioSource?
-        /** A client needs video: the camera and H.264 encoder must run. */
-        fun onClientConnected()
-        fun onClientDisconnected()
+        /** A client needs a particular video source; SCREEN must not start/stop the camera. */
+        fun onClientConnected(stream: RtspStream)
+        fun onClientDisconnected(stream: RtspStream)
         fun requestKeyFrame(stream: RtspStream)
         fun log(message: String)
         /** Second clock camera timestamps may be on (elapsedRealtimeNanos on Android). */
@@ -192,10 +196,13 @@ internal class RtspServer(
     }
 
     /** True while an RTSP client (of either stream) needs the camera and H.264 encoder running. */
-    fun hasVideoClients(): Boolean = connections.any { it.demandsVideo }
+    fun hasVideoClients(): Boolean = connections.any { it.demandsVideo && it.stream != RtspStream.SCREEN }
 
     /** True while a client needs the [RtspStream.SUB] stream. */
     fun hasSubVideoClients(): Boolean = connections.any { it.demandsVideo && it.stream == RtspStream.SUB }
+
+    /** True while a client has requested the independent screen-capture source. */
+    fun hasScreenVideoClients(): Boolean = connections.any { it.demandsVideo && it.stream == RtspStream.SCREEN }
 
     /**
      * Called from an encoder's output thread for every access unit of [stream] (Annex-B, SPS/PPS
@@ -438,14 +445,14 @@ internal class RtspServer(
         private fun claimVideo() {
             if (closed.get() || demandsVideo) return
             demandsVideo = true
-            host.onClientConnected()
+            host.onClientConnected(stream)
         }
 
         @Synchronized
         private fun releaseVideo() {
             if (!demandsVideo) return
             demandsVideo = false
-            host.onClientDisconnected()
+            host.onClientDisconnected(stream)
         }
 
         /** Handles one request; false closes the connection. */

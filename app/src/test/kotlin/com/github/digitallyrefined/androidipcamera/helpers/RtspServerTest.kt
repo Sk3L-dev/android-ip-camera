@@ -182,6 +182,10 @@ class RtspServerTest {
     @Test
     fun `stream is chosen by the url path`() {
         assertEquals(RtspStream.MAIN, RtspStream.of("rtsp://cam:8554/live"))
+        assertEquals(RtspStream.MAIN, RtspStream.of("rtsp://cam:8554/camera"))
+        assertEquals(RtspStream.MAIN, RtspStream.of("rtsp://cam:8554/camera/trackID=0"))
+        assertEquals(RtspStream.SCREEN, RtspStream.of("rtsp://cam:8554/screen"))
+        assertEquals(RtspStream.SCREEN, RtspStream.of("rtsp://cam:8554/screen/trackID=0"))
         assertEquals(RtspStream.MAIN, RtspStream.of("rtsp://cam:8554/live/trackID=0"))
         assertEquals(RtspStream.MAIN, RtspStream.of("rtsp://cam:8554/"))
         assertEquals(RtspStream.SUB, RtspStream.of("rtsp://cam:8554/live/sub"))
@@ -316,8 +320,8 @@ class RtspServerTest {
                 audioSink.set(null)
             }
         }
-        override fun onClientConnected() { connected.incrementAndGet() }
-        override fun onClientDisconnected() { disconnected.incrementAndGet() }
+        override fun onClientConnected(stream: RtspStream) { connected.incrementAndGet() }
+        override fun onClientDisconnected(stream: RtspStream) { disconnected.incrementAndGet() }
         override fun requestKeyFrame(stream: RtspStream) {}
         override fun log(message: String) {}
     }

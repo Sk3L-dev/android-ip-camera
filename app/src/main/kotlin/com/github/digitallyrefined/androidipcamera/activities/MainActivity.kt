@@ -12,14 +12,17 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.media.projection.MediaProjectionManager
 import android.os.IBinder
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageButton
+import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -60,12 +63,25 @@ class MainActivity : AppCompatActivity() {
     private lateinit var backGestureCallback: OnBackPressedCallback
     private lateinit var sponsorButton: ImageButton
     private var isFullscreen = false
+    private lateinit var screenCaptureButton: Button
+    private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == RESULT_OK && data != null) {
+            val started = streamingService?.startScreenCapture(result.resultCode, data) == true
+            screenCaptureButton.text = if (started) "Stop screen stream" else "Start screen stream"
+        } else {
+            Toast.makeText(this, "Screen capture permission was not granted", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(className: ComponentName, service: IBinder) {
             val binder = service as StreamingService.LocalBinder
             streamingService = binder.getService()
             isBound = true
+            if (::screenCaptureButton.isInitialized) {
+                screenCaptureButton.text = if (streamingService?.isScreenCaptureRunning() == true) "Stop screen stream" else "Start screen stream"
+            }
 
             // Connect UI listeners
             streamingService?.onClientConnected = {
@@ -214,6 +230,20 @@ class MainActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.exitButton).setOnClickListener {
             exitApp()
         }
+
+        screenCaptureButton = findViewById(R.id.screenCaptureButton)
+        screenCaptureButton.setOnClickListener {
+            val service = streamingService
+            if (service == null) {
+                Toast.makeText(this, "Streaming service is not ready yet", Toast.LENGTH_SHORT).show()
+            } else if (service.isScreenCaptureRunning()) {
+                service.stopScreenCapture()
+                screenCaptureButton.text = "Start screen stream"
+            } else {
+                val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
+            }
+        }
     }
 
     private fun startService() {
@@ -229,6 +259,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         activityResumed = true
+        if (::screenCaptureButton.isInitialized) {
+            screenCaptureButton.text = if (streamingService?.isScreenCaptureRunning() == true) "Stop screen stream" else "Start screen stream"
+            screenCaptureButton.visibility = if (userHiddenPreview) View.GONE else View.VISIBLE
+        }
         if (isBound && !userHiddenPreview) {
             val hasClients = streamingService?.hasActiveClients() == true
             if (hasClients) {
@@ -309,7 +343,9 @@ class MainActivity : AppCompatActivity() {
         val rtspEnabled = prefs.getBoolean(RtspServer.PREF_ENABLED, false)
         val onvifPort = prefs.getString("onvif_port", null)?.toIntOrNull() ?: 8000
         val rtspUrls = if (rtspEnabled) {
-            "\n$rtspProtocol://$ipAddress:$rtspPort${RtspServer.PATH} (& ${RtspServer.SUB_PATH})" +
+            "\n$rtspProtocol://$ipAddress:$rtspPort/camera" +
+                "\n$rtspProtocol://$ipAddress:$rtspPort/screen (start screen stream in app)" +
+                "\nLegacy: ${RtspServer.PATH} and ${RtspServer.SUB_PATH}" +
                 "\nONVIF $protocol://$ipAddress:$onvifPort"
         } else {
             ""
@@ -570,6 +606,7 @@ class MainActivity : AppCompatActivity() {
             settingsButton.visibility = View.GONE
             noClientMessage.visibility = View.GONE
             hidePreviewButton.visibility = View.GONE
+            screenCaptureButton.visibility = View.GONE
             helpButton.visibility = View.GONE
             exitButton.visibility = View.GONE
             rootView.setBackgroundColor(android.graphics.Color.BLACK)
@@ -592,6 +629,7 @@ class MainActivity : AppCompatActivity() {
             urlBar.visibility = View.VISIBLE
             settingsButton.visibility = View.VISIBLE
             hidePreviewButton.visibility = View.VISIBLE
+            screenCaptureButton.visibility = View.VISIBLE
             helpButton.visibility = View.VISIBLE
             exitButton.visibility = View.VISIBLE
             updateOpenTunnelText()

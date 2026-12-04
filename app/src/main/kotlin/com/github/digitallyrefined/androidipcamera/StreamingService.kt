@@ -154,6 +154,7 @@ class StreamingService : LifecycleService() {
     /** Segmented continuous-recording loop (null unless the continuous mode is active). */
     @Volatile private var continuousRecordingJob: kotlinx.coroutines.Job? = null
     /** Smaller encoder feeding the RTSP sub stream (/live/sub) while it has viewers. */
+    @Volatile private var screenCaptureStreamer: ScreenCaptureStreamer? = null
     @Volatile private var subEncoder: H264HardwareEncoder? = null
     /** Sub stream settings the running sub encoder was built with. */
     private var subEncoderSettings: List<Int>? = null
@@ -164,7 +165,7 @@ class StreamingService : LifecycleService() {
      */
     private var streamingWakeLock: PowerManager.WakeLock? = null
 
-    @Volatile private var frontFacing = false             // false = back camera (read across threads)
+    @Volatile private var frontFacing = true             // false = back camera (read across threads)
     @Volatile private var selectedCameraId: String? = null
 
     /**
@@ -402,7 +403,7 @@ class StreamingService : LifecycleService() {
                 selectedCameraId = savedCameraId.takeIf { cameraIdMatchesFacing(it, frontFacing) == true }
             }
         } else {
-            frontFacing = false
+            frontFacing = true
             selectedCameraId = null
         }
         nightModeSelected = NightMode.isEnabled(this)
@@ -457,6 +458,7 @@ class StreamingService : LifecycleService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
             try { unregisterReceiver(notificationChannelReceiver) } catch (_: Exception) {}
         safeStopRecording()
+        stopScreenCapture(updateForeground = false)
         // The service is going away, so the torch has nothing left to keep the camera open for;
         // clearing this first stops the guard in stopCamera() from leaking the session.
         cameraHeldForTorch = false
@@ -569,9 +571,15 @@ class StreamingService : LifecycleService() {
      * It keeps automatic night mode working while the app is in the background.
      */
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun foregroundServiceTypes(): Int {
-        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+    private fun foregroundServiceTypes(includeMediaProjection: Boolean = false): Int {
+        var types = 0
+        if (includeMediaProjection) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        }
         if (AutoNightMode.hasLocationPermission(this)) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
         }
@@ -660,6 +668,84 @@ class StreamingService : LifecycleService() {
         }
     }
     fun isCameraRunning() = captureRunning
+
+    /** Starts a user-approved MediaProjection session and publishes it at RTSP /screen. */
+    fun startScreenCapture(resultCode: Int, resultData: Intent): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            toastOnMain("Screen streaming requires Android 10 or newer")
+            return false
+        }
+        if (screenCaptureStreamer != null) return true
+        if (!PreferenceManager.getDefaultSharedPreferences(this).getBoolean(RtspServer.PREF_ENABLED, false)) {
+            toastOnMain("Enable RTSP streaming in Settings before starting the screen stream")
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val types = foregroundServiceTypes(includeMediaProjection = true)
+                startForeground(NOTIFICATION_ID, buildForegroundNotification(cameraActive = true), types)
+                markForegroundStarted(whileInUseAllowed = true)
+            } catch (e: Exception) {
+                Log.e(TAG, "Cannot enable MediaProjection foreground service type", e)
+                toastOnMain("Android could not start the screen-capture foreground service: ${e.message}")
+                return false
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                startForeground(
+                    NOTIFICATION_ID,
+                    buildForegroundNotification(cameraActive = true),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                )
+                markForegroundStarted(whileInUseAllowed = true)
+            } catch (e: Exception) {
+                Log.e(TAG, "Cannot enable MediaProjection foreground service type", e)
+                toastOnMain("Android could not start the screen-capture foreground service: ${e.message}")
+                return false
+            }
+        }
+        return try {
+            screenCaptureStreamer = ScreenCaptureStreamer(
+                this,
+                resultCode,
+                resultData,
+                onFrame = { bytes, key, pts -> rtspServer?.onVideoFrame(bytes, key, pts, RtspStream.SCREEN) },
+                onStopped = {
+                    screenCaptureStreamer = null
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && whileInUseForegroundAllowed) {
+                        try {
+                            startForeground(NOTIFICATION_ID, buildForegroundNotification(cameraActive = true), foregroundServiceTypes())
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Could not drop mediaProjection foreground-service type after system stop", e)
+                        }
+                    }
+                    launchMain { onLog?.invoke("Screen capture stopped by Android") }
+                }
+            )
+            onLog?.invoke("Screen RTSP source ready: /screen")
+            true
+        } catch (e: Exception) {
+            screenCaptureStreamer = null
+            Log.e(TAG, "Screen capture start failed", e)
+            toastOnMain("Could not start screen capture: ${e.message}")
+            false
+        }
+    }
+
+    fun stopScreenCapture(updateForeground: Boolean = true) {
+        val current = screenCaptureStreamer ?: return
+        screenCaptureStreamer = null
+        current.stop()
+        if (updateForeground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && whileInUseForegroundAllowed) {
+            try {
+                startForeground(NOTIFICATION_ID, buildForegroundNotification(cameraActive = true), foregroundServiceTypes())
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not drop the mediaProjection foreground-service type", e)
+            }
+        }
+    }
+
+    fun isScreenCaptureRunning(): Boolean = screenCaptureStreamer != null
     fun hasActiveClients() = encoders.any { it.hasClients() } || localRecorder?.isRecording == true || cameraAlwaysOn()
     fun switchCamera() {
         selectCamera(!frontFacing, null)
@@ -882,12 +968,19 @@ class StreamingService : LifecycleService() {
                 AndroidRtspHost(
                     this,
                     onLog = { Log.i(TAG, "RTSP: $it"); onLog?.invoke(it) },
-                    clientConnected = { handleClientConnected() },
-                    clientDisconnected = { handleClientDisconnected() },
+                    clientConnected = { stream ->
+                        if (stream == RtspStream.SCREEN) {
+                            if (screenCaptureStreamer == null) onLog?.invoke("RTSP /screen requested; tap Start screen stream in the app to grant capture permission")
+                        } else handleClientConnected()
+                    },
+                    clientDisconnected = { stream -> if (stream != RtspStream.SCREEN) handleClientDisconnected() },
                     keyFrameRequest = { stream ->
                         val sub = subEncoder
-                        if (stream == RtspStream.SUB && sub != null) sub.requestKeyFrame()
-                        else h264StreamingEncoder?.h264HardwareEncoder?.requestKeyFrame()
+                        when (stream) {
+                            RtspStream.SCREEN -> screenCaptureStreamer?.requestKeyFrame()
+                            RtspStream.SUB -> if (sub != null) sub.requestKeyFrame() else h264StreamingEncoder?.h264HardwareEncoder?.requestKeyFrame()
+                            RtspStream.MAIN -> h264StreamingEncoder?.h264HardwareEncoder?.requestKeyFrame()
+                        }
                     },
                     streamingEnabled = { streamingServerHelper?.isStreamingEnabled() != false }
                 ),
